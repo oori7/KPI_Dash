@@ -19,7 +19,8 @@
       "page_size": null,
       "response_type_param": null,
       "response_type_value": null,
-      "extra_params": {}
+      "extra_params": {},
+      "max_period_months": 12
     },
     "response": {
       "format": "xml",
@@ -41,7 +42,8 @@
       },
       "value_multiplier_to_usd": 1,
       "weight_multiplier_to_kg": 1,
-      "skip_rows_where": {}
+      "skip_rows_where": {},
+      "result_msg_path": "response.header.resultMsg"
     }
   },
   "customs_item_country": {
@@ -58,7 +60,8 @@
       "page_size": null,
       "response_type_param": null,
       "response_type_value": null,
-      "extra_params": {}
+      "extra_params": {},
+      "max_period_months": 12
     },
     "response": {
       "format": "xml",
@@ -82,7 +85,8 @@
       },
       "value_multiplier_to_usd": 1,
       "weight_multiplier_to_kg": 1,
-      "skip_rows_where": {}
+      "skip_rows_where": {},
+      "result_msg_path": "response.header.resultMsg"
     }
   }
 }

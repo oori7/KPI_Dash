@@ -20,7 +20,7 @@ from typing import Any, Iterator, Optional
 import httpx
 
 from .. import config
-from ..calculations import trade_balance
+from ..calculations import shift_month, trade_balance, ym_to_index
 
 MAPPING_PATH = Path(__file__).with_name("field_mapping.json")
 
@@ -164,13 +164,29 @@ class BaseCollector:
         if res.get("result_code_path") and res.get("success_codes"):
             code = get_path(payload, res["result_code_path"])
             if str(code) not in {str(c) for c in res["success_codes"]}:
-                raise CollectorError(f"API 결과코드 오류: {code}")
+                msg_path = res.get("result_msg_path") or res["result_code_path"].rsplit(".", 1)[0] + ".resultMsg"
+                msg = get_path(payload, msg_path)
+                detail = f" — {str(msg).strip()}" if msg else ""
+                raise CollectorError(_mask(f"API 결과코드 오류: {code}{detail}"))
 
     def items(self, payload: Any) -> list[dict]:
         items = get_path(payload, self.mapping["response"]["items_path"])
         if items is None:
             return []
         return items if isinstance(items, list) else [items]
+
+    def period_chunks(self, start: str, end: str) -> list[tuple[str, str]]:
+        """조회 기간을 request.max_period_months(기본 12) 개월 단위로 나눈다.
+        관세청 수출입실적 API 는 한 번에 1년 이내 기간만 조회할 수 있다."""
+        size = int(self.mapping["request"].get("max_period_months") or 12)
+        chunks, cur = [], start
+        while ym_to_index(cur) <= ym_to_index(end):
+            stop = shift_month(cur, size - 1)
+            if ym_to_index(stop) > ym_to_index(end):
+                stop = end
+            chunks.append((cur, stop))
+            cur = shift_month(stop, 1)
+        return chunks
 
     def iter_pages(self, start: str, end: str, **kw) -> Iterator[list[dict]]:
         res = self.mapping["response"]
@@ -226,10 +242,11 @@ class BaseCollector:
         conn.commit()
         n = 0
         try:
-            for batch in self.iter_pages(start, end, **kw):
-                rows = [r for r in (self.normalize(x, started) for x in batch) if r]
-                upsert_trade(conn, rows)
-                n += len(rows)
+            for s, e in self.period_chunks(start, end):
+                for batch in self.iter_pages(s, e, **kw):
+                    rows = [r for r in (self.normalize(x, started) for x in batch) if r]
+                    upsert_trade(conn, rows)
+                    n += len(rows)
             conn.execute("UPDATE collection_log SET finished_at=?, status='success', row_count=? WHERE id=?",
                          (datetime.now(timezone.utc).isoformat(timespec="seconds"), n, log_id))
             conn.commit()

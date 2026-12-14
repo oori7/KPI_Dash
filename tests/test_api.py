@@ -129,3 +129,23 @@ def test_collector_normalize_and_upsert(client, tmp_path):
     n = con.execute("SELECT COUNT(*) FROM trade_stats WHERE country_code='ZZ'").fetchone()[0]
     assert n == 1  # 중복 저장 없음
     con.execute("DELETE FROM trade_stats WHERE country_code='ZZ'"); con.commit()
+
+
+def test_collector_splits_period_into_12_months():
+    """관세청 API 는 1년 이내 기간만 조회 가능 → 36개월 요청을 12개월씩 3번으로 나눈다."""
+    from backend.collectors.customs import CountryTradeCollector
+    col = CountryTradeCollector.__new__(CountryTradeCollector)
+    col.mapping = {"request": {"max_period_months": 12}}
+    assert col.period_chunks("202312", "202611") == [
+        ("202312", "202411"), ("202412", "202511"), ("202512", "202611")]
+    assert col.period_chunks("202401", "202405") == [("202401", "202405")]
+
+
+def test_collector_error_includes_result_message():
+    from backend.collectors.base import CollectorError
+    from backend.collectors.customs import CountryTradeCollector
+    col = CountryTradeCollector.__new__(CountryTradeCollector)
+    col.mapping = {"response": {"result_code_path": "response.header.resultCode", "success_codes": ["00"]}}
+    payload = {"response": {"header": {"resultCode": "99", "resultMsg": "조회기간은 1년 이내입니다"}}}
+    with pytest.raises(CollectorError, match="99 — 조회기간은 1년 이내입니다"):
+        col.check_result(payload)

@@ -1,0 +1,75 @@
+# K-TRADE INSIGHT — GitHub Pages 배포
+#
+# 1) 테스트 (계산식 · API · Python↔브라우저 엔진 결과 일치)
+# 2) 정적 빌드: 관세청 API 수집(준비된 경우) → data/*.json 생성. 준비 전이면 데모 데이터로 빌드
+# 3) GitHub Pages 배포
+#
+# 필요한 설정 (저장소 Settings):
+#  - Pages → Build and deployment → Source: "GitHub Actions"
+#  - Secrets and variables → Actions → Secrets:   DATA_GO_KR_SERVICE_KEY   (공공데이터포털 서비스키)
+#  - Secrets and variables → Actions → Variables: CUSTOMS_COUNTRY_API_URL, CUSTOMS_ITEM_COUNTRY_API_URL (요청 주소)
+# 서비스키는 빌드 단계에서만 쓰이고 배포 결과물에는 포함되지 않는다 (빌드 스크립트가 결과물 전체를 검사).
+
+name: Deploy to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    # 매일 06:17 (KST) = 21:17 (UTC) — 데이터 갱신 주기에 맞게 조정 가능
+    - cron: "17 21 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+
+      - name: 의존성 설치
+        run: pip install -r requirements.txt
+
+      - name: 테스트
+        run: python -m pytest -q
+
+      - name: 정적 사이트 빌드 (API 수집 포함)
+        env:
+          DATA_GO_KR_SERVICE_KEY: ${{ secrets.DATA_GO_KR_SERVICE_KEY }}
+          CUSTOMS_COUNTRY_API_URL: ${{ vars.CUSTOMS_COUNTRY_API_URL }}
+          CUSTOMS_ITEM_COUNTRY_API_URL: ${{ vars.CUSTOMS_ITEM_COUNTRY_API_URL }}
+          DATA_MODE: auto
+        run: python -m backend.scripts.build_static --out _site --months 36
+
+      - uses: actions/configure-pages@v6
+
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5

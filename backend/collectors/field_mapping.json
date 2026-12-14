@@ -1,0 +1,83 @@
+{
+  "_README": [
+    "관세청 OpenAPI 요청 파라미터·응답 필드 매핑 파일.",
+    "공식 명세(활용신청 승인 후 data.go.kr '상세기능' 화면 또는 참고문서)를 확인하기 전까지 값은 null 로 둔다.",
+    "null 인 필수 항목이 있으면 수집 스크립트는 실행을 거부한다(임의 필드명으로 수집하지 않음).",
+    "명세 확인 방법: python -m backend.scripts.probe_api --api country --params '파라미터=값 ...' 로 원본 응답을 data/raw/ 에 저장해 필드명을 확인한 뒤 아래를 채운다."
+  ],
+  "customs_country": {
+    "_source": "관세청 국가별 수출입실적 https://www.data.go.kr/data/15101612/openapi.do",
+    "request": {
+      "service_key_param": null,
+      "period_start_param": null,
+      "period_end_param": null,
+      "period_format": null,
+      "country_param": null,
+      "page_param": null,
+      "page_size_param": null,
+      "page_size": null,
+      "response_type_param": null,
+      "response_type_value": null,
+      "extra_params": {}
+    },
+    "response": {
+      "format": null,
+      "items_path": null,
+      "total_count_path": null,
+      "result_code_path": null,
+      "success_codes": [],
+      "fields": {
+        "year_month": null,
+        "country_code": null,
+        "country_name": null,
+        "export_value": null,
+        "import_value": null,
+        "export_weight": null,
+        "import_weight": null,
+        "trade_balance": null
+      },
+      "value_multiplier_to_usd": null,
+      "weight_multiplier_to_kg": null,
+      "skip_rows_where": {}
+    }
+  },
+  "customs_item_country": {
+    "_source": "관세청 품목별 국가별 수출입실적 https://www.data.go.kr/data/15100475/openapi.do",
+    "request": {
+      "service_key_param": null,
+      "period_start_param": null,
+      "period_end_param": null,
+      "period_format": null,
+      "country_param": null,
+      "hs_param": null,
+      "page_param": null,
+      "page_size_param": null,
+      "page_size": null,
+      "response_type_param": null,
+      "response_type_value": null,
+      "extra_params": {}
+    },
+    "response": {
+      "format": null,
+      "items_path": null,
+      "total_count_path": null,
+      "result_code_path": null,
+      "success_codes": [],
+      "fields": {
+        "year_month": null,
+        "country_code": null,
+        "country_name": null,
+        "hs_code": null,
+        "product_name": null,
+        "export_value": null,
+        "import_value": null,
+        "export_weight": null,
+        "import_weight": null,
+        "trade_balance": null
+      },
+      "value_multiplier_to_usd": null,
+      "weight_multiplier_to_kg": null,
+      "skip_rows_where": {}
+    }
+  }
+}

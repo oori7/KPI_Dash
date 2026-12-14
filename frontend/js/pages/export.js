@@ -1,0 +1,1 @@
+KT.tradePage("export");

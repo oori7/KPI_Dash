@@ -101,9 +101,9 @@ class BaseCollector:
     def check_ready(self) -> None:
         missing = []
         if not config.SERVICE_KEY:
-            missing.append(".env DATA_GO_KR_SERVICE_KEY")
+            missing.append("DATA_GO_KR_SERVICE_KEY (.env 또는 Actions Secret)")
         if not self.url:
-            missing.append(f".env {self.url_setting}")
+            missing.append(f"{self.url_setting} (.env 또는 Actions Variable)")
         req, res = self.mapping["request"], self.mapping["response"]
         missing += [f"request.{k}" for k in self.required_request if not req.get(k)]
         if not res.get("format"):

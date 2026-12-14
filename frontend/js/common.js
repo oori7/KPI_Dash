@@ -56,6 +56,22 @@
 
   // ── API 클라이언트 (타임아웃·오류 처리) ─────────────────────
   KT.api = async function (path, params, opts = {}) {
+    // 정적 배포(GitHub Pages): 서버 대신 브라우저 엔진(js/engine.js)이 data/*.json 으로 계산
+    if (window.KT_STATIC) {
+      if (!KT._engine) {
+        const base = new URL(window.KT_STATIC.dataPath || "data/", location.href);
+        KT._engine = window.KTEngine.create(async (name) => {
+          const res = await fetch(new URL(name, base), { cache: "no-cache" });
+          if (!res.ok) throw new Error(`데이터 파일을 불러오지 못했습니다: ${name} (HTTP ${res.status})`);
+          return res.json();
+        });
+      }
+      try {
+        return await KT._engine.request(path, params, opts.body || null);
+      } catch (e) {
+        throw new Error(e.message || "데이터 처리 중 오류가 발생했습니다.");
+      }
+    }
     const url = new URL(path, location.origin);
     for (const [k, v] of Object.entries(params || {})) if (v !== null && v !== undefined && v !== "") url.searchParams.set(k, v);
     const ctrl = new AbortController();
@@ -281,6 +297,16 @@
       add("데이터 갱신일", KT.dateTime(info.last_collected));
       const u = info.units || {};
       add("단위·산출 기준", `금액 ${u.value || "-"} · 중량 ${u.weight || "-"} · 단가 ${u.unit_price || "-"} · 관세율 ${u.rate || "-"} · 비중 ${u.share || "-"} · ${u.hhi || ""}`);
+      if (info.build) {
+        const st = { success: "성공", skipped: "건너뜀", failed: "실패" };
+        const ul = el("ul", {});
+        (info.build.collect || []).forEach((c) => ul.append(el("li", {
+          text: `${c.api === "country" ? "국가별 수출입실적" : "품목별 국가별 수출입실적"}: ${st[c.status] || c.status}` +
+            (c.rows !== undefined ? ` (${KT.num(c.rows)}행)` : "") + (c.message ? ` — ${c.message}` : ""),
+        })));
+        add("정적 빌드 시각", KT.dateTime(info.build.generated_at));
+        add("관세청 API 수집", ul);
+      }
       if (info.notes && info.notes.length) {
         const ul = el("ul", {});
         info.notes.forEach((n) => ul.append(el("li", { text: n })));

@@ -34,8 +34,9 @@ backend/
   services.py          조회·집계 (SQL) + KPI 조립
   demo_data.py         데모 데이터 생성기 (고정 시드)
   collectors/          관세청 API 수집 모듈 (field_mapping.json 기반)
-  scripts/             seed_demo / probe_api / collect / import_csv
-frontend/              5개 페이지 + css/js
+  scripts/             seed_demo / probe_api / collect / import_csv / build_static(Pages 빌드)
+frontend/              5개 페이지 + css/js (js/engine.js = Pages용 브라우저 계산 엔진)
+.github/workflows/     deploy-pages.yml (테스트 → 정적 빌드 → Pages 배포)
 data/templates/        관세율·해외 시장 수입액 CSV 템플릿
 tests/                 계산·API 테스트 (pytest)
 ```
@@ -62,9 +63,55 @@ uvicorn backend.main:app --port 8000
 python -m pytest -q
 ```
 
+## GitHub Pages 배포 (GitHub Actions)
+
+GitHub Pages는 정적 파일만 제공하므로 Python 서버를 실행할 수 없습니다. 그래서 다음 구조로 배포합니다.
+
+```
+GitHub Actions (매일 + main 푸시 시)
+  ├─ 테스트: 계산식 · API · Python↔브라우저 엔진 결과 일치(tests/test_parity.py)
+  ├─ 정적 빌드: backend/scripts/build_static.py
+  │    ├─ 서비스키(Secret)로 관세청 API 수집 — 준비 전이면 건너뛰고 데모 데이터로 빌드
+  │    ├─ data/tariffs/*.csv 관세율 적재 (있을 때만)
+  │    └─ _site/ = frontend + data/*.json  (서비스키는 포함되지 않음, 포함 시 빌드 실패)
+  └─ GitHub Pages 배포
+브라우저: frontend/js/engine.js 가 data/*.json 으로 KPI·필터·시뮬레이션을 계산
+```
+
+- 계산 기준은 Python(`backend/calculations.py`, `services.py`)이며, `frontend/js/engine.js`는 이를 옮긴 것입니다. 계산식을 바꾸면 두 파일을 함께 고치고 `tests/test_parity.py`를 통과시켜야 배포됩니다.
+- 로컬 서버(uvicorn) 실행 시에는 `frontend/js/runtime-config.js`가 `null`이라 기존처럼 `/api/*` 서버를 사용합니다.
+
+### 최초 설정 (저장소 Settings)
+
+1. **Settings → Pages → Build and deployment → Source: `GitHub Actions`**
+2. **Settings → Secrets and variables → Actions → Secrets → New repository secret**
+   - `DATA_GO_KR_SERVICE_KEY`: 공공데이터포털 서비스키
+3. **Settings → Secrets and variables → Actions → Variables → New repository variable**
+   - `CUSTOMS_COUNTRY_API_URL`, `CUSTOMS_ITEM_COUNTRY_API_URL`: data.go.kr 승인 화면의 요청 주소
+4. `backend/collectors/field_mapping.json`을 API 명세대로 채워 커밋 (아래 'API 연동 절차')
+5. **Actions → Deploy to GitHub Pages → Run workflow** 로 수동 실행하거나 main에 푸시
+
+배포 주소: `https://<사용자명>.github.io/<저장소명>/` (Actions 실행 결과의 deploy 단계에 표시)
+
+수집 결과(성공·건너뜀·실패)는 사이트 하단 '데이터 정보'와 Actions 로그에서 확인할 수 있습니다.
+
+> 확인 필요: GitHub Actions 실행 서버는 해외에 있습니다. data.go.kr API가 해외 IP 요청을 허용하는지는 확인하지 못했으므로, 첫 실행 후 Actions 로그에서 수집 성공 여부를 확인하세요. 차단된다면 국내 서버에서 수집해 JSON/CSV를 커밋하는 방식으로 바꿔야 합니다.
+
+로컬에서 정적 빌드 확인:
+
+```bash
+python -m backend.scripts.build_static --out _site
+```
+
+```bash
+python -m http.server 8100 --directory _site
+```
+
 ## 관세청 OpenAPI 연동 절차
 
 공식 명세(요청 파라미터·응답 필드)를 확인하기 전에는 필드명을 코드에 확정하지 않았습니다. `backend/collectors/field_mapping.json`의 값이 `null`이면 수집 스크립트가 실행을 거부합니다.
+
+(GitHub Pages 배포에서는 2번의 `.env` 대신 위 'Secrets/Variables'를 사용합니다. 3번 원본 응답 확인은 로컬 PC에서 실행하세요.)
 
 1. data.go.kr에서 두 API 활용신청 승인 → 서비스키와 '상세기능'의 요청 주소 확인
    - 관세청 국가별 수출입실적: https://www.data.go.kr/data/15101612/openapi.do
@@ -89,6 +136,7 @@ python -m pytest -q
 ## 관세율 데이터
 
 관세청 무역통계 API는 관세율·실제 징수액을 제공하지 않으므로, 공식 출처에서 확인한 세율을 CSV로 적재합니다(템플릿: `data/templates/`, `source` 열 필수).
+GitHub Pages 배포에서는 `data/tariffs/`에 같은 이름의 CSV를 커밋하면 빌드 때 자동 적재됩니다(`data/tariffs/README.md`).
 
 ```bash
 python -m backend.scripts.import_csv --table korea_import_tariff --file 경로.csv
@@ -127,3 +175,5 @@ python -m backend.scripts.import_csv --table korea_import_tariff --file 경로.c
 - World Bank WITS — https://wits.worldbank.org/
 - UN Comtrade — https://comtrade.un.org/ (API 문서: https://comtrade.un.org/en/api-docs)
 - HHI 고집중 기준: U.S. DOJ & FTC, 2023 Merger Guidelines — https://www.justice.gov/atr/2023-merger-guidelines
+- GitHub Pages(정적 사이트 호스팅, 서버 측 코드 미지원) — https://docs.github.com/en/enterprise-server@3.9/pages/getting-started-with-github-pages/about-github-pages
+- GitHub Actions Secrets — https://docs.github.com/en/actions/how-tos/write-workflows/choose-what-workflows-do/use-secrets

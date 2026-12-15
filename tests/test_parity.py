@@ -131,3 +131,27 @@ def test_static_output_has_no_server_dependency(built):
     meta = json.loads((site / "data" / "meta.json").read_text(encoding="utf-8"))
     assert "api_configured" not in meta
     assert meta["datasets"]["trade"]["status"] == "demo"
+
+
+def test_aggregate_items_to_hs4(tmp_path):
+    """HS 10단위 실제 품목 행을 4단위로 합치고, 국가 총액(*) 행은 그대로 둔다."""
+    from backend.collectors.base import upsert_trade
+    from backend.db import init_schema
+    conn = connect(tmp_path / "t.db"); init_schema(conn)
+    def row(hs, name, ev, iv):
+        return {"year_month": "202401", "country_code": "US", "country_name": "미국", "hs_code": hs,
+                "hs_level": len(hs) if hs != "*" else 0, "product_name": name, "export_value": ev,
+                "import_value": iv, "export_weight": None, "import_weight": None, "trade_balance": None,
+                "source_api": "customs_item_country" if hs != "*" else "customs_country",
+                "is_demo": 0, "collected_at": "x"}
+    upsert_trade(conn, [row("*", "전 품목", 999, 1),
+                        row("8542311000", "프로세서", 100, 10), row("8542319000", "기타", 300, None),
+                        row("8542390000", "메모리", 50, 5), row("0301110000", "기타", None, None)])
+    assert build_static.aggregate_items_to_hs(conn) == 2
+    got = {r["hs_code"]: dict(r) for r in conn.execute("SELECT * FROM trade_stats")}
+    assert set(got) == {"*", "8542", "0301"}
+    assert got["*"]["export_value"] == 999
+    assert got["8542"]["export_value"] == 450 and got["8542"]["import_value"] == 15
+    assert got["8542"]["trade_balance"] == 435 and got["8542"]["hs_level"] == 4
+    assert got["8542"]["product_name"] == "HS 8542 · 주요: 프로세서"  # '기타'는 대표명에서 제외
+    assert got["0301"]["export_value"] is None and got["0301"]["product_name"] == "HS 0301 · 주요: 기타"

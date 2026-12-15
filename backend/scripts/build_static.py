@@ -63,6 +63,42 @@ def collect_trade(conn, start: str, end: str) -> list[dict]:
     return results
 
 
+HS_EXPORT_LEVEL = 4  # 정적 사이트에 싣는 품목 단위 (HS 10단위 그대로 두면 trade.json 이 수백 MB 가 됨)
+
+
+def aggregate_items_to_hs(conn, level: int = HS_EXPORT_LEVEL) -> int:
+    """실제 품목 행(HS 10단위 등)을 HS level 단위로 합친다. 반환: 합친 뒤 품목 행 수.
+
+    금액·중량은 합계(값이 모두 없으면 NULL 유지). 품목명은 공식 HS 4단위 명칭이 없어
+    'HS 8542 · 주요: <해당 단위에서 교역액이 가장 큰 세부 품목명>' 형태로 만든다."""
+    src = "is_demo = 0 AND hs_code <> '*' AND LENGTH(hs_code) >= ?"
+    if not conn.execute("SELECT 1 FROM trade_stats WHERE is_demo = 0 AND hs_code <> '*' "
+                        "AND LENGTH(hs_code) > ? LIMIT 1", (level,)).fetchone():
+        return 0
+    best: dict[str, tuple[float, str]] = {}
+    for hs, name, total in conn.execute(
+            f"SELECT hs_code, product_name, SUM(COALESCE(export_value,0) + COALESCE(import_value,0)) "
+            f"FROM trade_stats WHERE {src} GROUP BY hs_code, product_name", (level,)):
+        key, name = hs[:level], (name or "").strip()
+        rank = (0 if not name or name.startswith("기타") else 1, total or 0)
+        if key not in best or rank > best[key][0]:
+            best[key] = (rank, name)
+    names = {k: f"HS {k}" + (f" · 주요: {n[:40]}" if n else "") for k, (_, n) in best.items()}
+    rows = conn.execute(
+        f"SELECT year_month, country_code, MAX(country_name), SUBSTR(hs_code, 1, ?) AS hs, source_api, "
+        f"SUM(import_value), SUM(export_value), SUM(import_weight), SUM(export_weight), MAX(collected_at) "
+        f"FROM trade_stats WHERE {src} GROUP BY year_month, country_code, hs, source_api", (level, level)).fetchall()
+    conn.execute(f"DELETE FROM trade_stats WHERE {src}", (level,))
+    conn.executemany(
+        "INSERT INTO trade_stats (year_month, country_code, country_name, hs_code, hs_level, product_name, "
+        "import_value, export_value, import_weight, export_weight, trade_balance, source_api, is_demo, collected_at) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)",
+        [(ym, cc, cn, hs, level, names[hs], iv, ev, iw, ew, calc.trade_balance(ev, iv), api, at)
+         for ym, cc, cn, hs, api, iv, ev, iw, ew, at in rows])
+    conn.commit()
+    return len(rows)
+
+
 def load_tariff_csvs(conn) -> list[dict]:
     results = []
     for table in ("korea_import_tariff", "foreign_import_tariff", "market_imports"):
@@ -147,6 +183,7 @@ def build(out_dir: Path, months: int, db_path: Path) -> dict:
     info = {"generated_at": _now(), "collect_period": {"start": start, "end": end}}
     info["collect"] = collect_trade(conn, start, end)
     info["tariff_csv"] = load_tariff_csvs(conn)
+    info["item_rows_hs4"] = aggregate_items_to_hs(conn)
     real = conn.execute("SELECT COUNT(*) FROM trade_stats WHERE is_demo = 0").fetchone()[0]
     if config.DATA_MODE != "real":
         seed_demo(conn)  # 실제 데이터가 있는 데이터셋은 auto 모드에서 실제 데이터가 우선

@@ -149,3 +149,26 @@ def test_collector_error_includes_result_message():
     payload = {"response": {"header": {"resultCode": "99", "resultMsg": "조회기간은 1년 이내입니다"}}}
     with pytest.raises(CollectorError, match="99 — 조회기간은 1년 이내입니다"):
         col.check_result(payload)
+
+
+def test_item_collector_calls_top_countries(client):
+    """품목별 API 는 국가코드가 필수 → 국가별 실적 기준 상위국마다 cntyCd 를 붙여 호출한다."""
+    from backend.collectors import base
+    from backend.collectors.customs import ItemCountryTradeCollector
+    from backend.db import connect
+    con = connect(client.db_path)
+    rows = []
+    for cc, v in (("AA", 300), ("BB", 100), ("CC", 200)):
+        rows.append({"year_month": "202401", "country_code": cc, "country_name": cc, "hs_code": "*",
+                     "hs_level": 0, "product_name": "전 품목", "export_value": v, "import_value": 0,
+                     "source_api": "customs_country", "is_demo": 0, "collected_at": "x"})
+    base.upsert_trade(con, rows)
+    col = ItemCountryTradeCollector.__new__(ItemCountryTradeCollector)
+    col.top_n = 2
+    assert col.top_countries(con, "202401", "202401") == ["AA", "CC"]
+    con.execute("DELETE FROM trade_stats WHERE country_code IN ('AA','BB','CC')"); con.commit()
+
+    col.mapping = {"request": {"service_key_param": "k", "period_start_param": "s", "period_end_param": "e",
+                               "period_format": "%Y%m", "country_param": "cntyCd"}}
+    p = col.build_params("202401", "202412", 1, country="US")
+    assert p["cntyCd"] == "US"
